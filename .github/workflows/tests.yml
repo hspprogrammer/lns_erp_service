@@ -1,0 +1,63 @@
+name: tests
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    # 后端为纯 API 项目，前端在独立仓库 erp_web（见 erp_web/.github/workflows/ci.yml）
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: Aa123456
+          MYSQL_DATABASE: lns_erp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pAa123456"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          tools: composer:v2
+          coverage: pcov
+          extensions: pdo_mysql, mbstring, openssl, gd, zip, bcmath, fileinfo
+
+      - name: Install Dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader --no-progress
+
+      - name: Prepare Environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan config:clear
+
+      - name: Run Tests
+        run: ./vendor/bin/phpunit
+
+      - name: Coverage Summary
+        run: ./vendor/bin/phpunit --coverage-text --only-summary-for-coverage-text
+
+      - name: Inventory Reconciliation Smoke
+        run: |
+          mysql -h 127.0.0.1 -uroot -pAa123456 -e "CREATE DATABASE IF NOT EXISTS lns_erp CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          DB_DATABASE=lns_erp DB_PASSWORD=Aa123456 php artisan migrate:fresh --seed --force
+          DB_DATABASE=lns_erp DB_PASSWORD=Aa123456 php artisan inventory:reconcile
